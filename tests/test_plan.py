@@ -86,5 +86,84 @@ class PlanTests(unittest.TestCase):
             build_edl(analysis, "bogus", _cfg())
 
 
+class ContextIntegrationTests(unittest.TestCase):
+    """Trend profile + reference profile must influence the EDL."""
+
+    def _analysis(self):
+        return _analysis([
+            {"start": 0, "end": 5, "text": "um uh hello"},
+            {"start": 5, "end": 30, "text":
+             "What is the secret formula that makes shorts go viral?"},
+            {"start": 30, "end": 55, "text":
+             "Today I will show you the exact framework that works."},
+            {"start": 55, "end": 75, "text":
+             "The first step is a hook that stops the scroll immediately."},
+        ])
+
+    def _trend(self):
+        return {
+            "name": "shorts_2026",
+            "hook_formulas": [
+                {"name": "Question", "pattern": "question",
+                 "examples": ["What is the secret formula that goes viral?"]},
+            ],
+            "recommended_clip_length": [20, 50],
+        }
+
+    def _ref(self):
+        return {"grade_hints": {"brightness": 120.0, "contrast": 60.0,
+                                "saturation": 45.0},
+                "caption_style": "bold kinetic"}
+
+    def test_trend_boosts_matching_hook(self):
+        analysis = self._analysis()
+        plain = build_shorts_edl(analysis, _cfg())
+        with_trend = build_shorts_edl(analysis, _cfg(), context={"trend": self._trend()})
+        # The matching hook candidate must gain a trend_boost > 0
+        boosted = [c for c in with_trend["clips"] if c.get("trend_boost", 0) > 0]
+        self.assertTrue(boosted)
+        self.assertGreater(boosted[0]["hook_score"], 0.9)
+
+    def test_trend_overrides_clip_length(self):
+        analysis = self._analysis()
+        edl = build_shorts_edl(analysis, _cfg(), context={"trend": self._trend()})
+        for c in edl["clips"]:
+            self.assertGreaterEqual(c["duration"], 20)
+            self.assertLessEqual(c["duration"], 55)
+
+    def test_edl_carries_context_metadata(self):
+        analysis = self._analysis()
+        context = {"trend": self._trend(), "reference": self._ref()}
+        edl = build_edl(analysis, "shorts", _cfg(), context)
+        self.assertEqual(edl["context"]["trend"]["name"], "shorts_2026")
+        self.assertEqual(edl["grade"], self._ref()["grade_hints"])
+        self.assertEqual(edl["caption_style"], "bold kinetic")
+
+    def test_full_edl_carries_grade_hints(self):
+        analysis = _analysis([{"start": 0, "end": 20, "text": "Solid content that stays."}])
+        edl = build_full_edl(analysis, _cfg(), context={"reference": self._ref()})
+        self.assertEqual(edl["grade"]["brightness"], 120.0)
+
+    def test_reference_style_profile_shape(self):
+        # _ref style profile used by planner must expose grade_hints
+        ref = self._ref()
+        self.assertIn("grade_hints", ref)
+        self.assertIn("brightness", ref["grade_hints"])
+
+    def test_filler_opening_does_not_block_strong_hook(self):
+        analysis = _analysis([
+            {"start": 0, "end": 10, "text": "um uh hello everyone so yeah"},
+            {"start": 10, "end": 35, "text":
+             "What is the secret formula that makes shorts go viral?"},
+            {"start": 35, "end": 60, "text":
+             "Today I will show you the exact framework that works."},
+        ])
+        edl = build_shorts_edl(analysis, _cfg())
+        hooks = [c["hook"] for c in edl["clips"]]
+        # The filler opening must not be chosen as a clip start
+        self.assertTrue(all("um" not in h.lower() for h in hooks))
+        self.assertTrue(any("secret" in h.lower() for h in hooks))
+
+
 if __name__ == "__main__":
     unittest.main()

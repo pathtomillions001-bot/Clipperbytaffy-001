@@ -24,6 +24,7 @@ DEFAULTS: dict = {
         "base_url": "http://localhost:11434",
         "vision_model": "qwen3-vl",
         "llm_model": "qwen3",
+        "embed_model": "nomic-embed-text",
         "timeout": 300,
     },
     "whisper": {

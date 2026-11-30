@@ -16,6 +16,7 @@ interactive mode choice (full edited video vs short clips) by default.
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 
 from .config import load_config, workspace_paths
@@ -87,7 +88,8 @@ def cmd_plan(args: argparse.Namespace) -> None:
     mode = args.mode
     if args.interactive:
         mode = _ask_mode()
-    edl = build_edl(analysis, mode, cfg)
+    context = _build_context(cfg, workspace, args.trend, args.refs)
+    edl = build_edl(analysis, mode, cfg, context)
     out = save_json(edl, f"{workspace['analysis']}/{now_stamp()}_edl_{mode}.json")
     print(f"EDL ({mode}) saved -> {out}")
     if mode == "shorts":
@@ -107,7 +109,8 @@ def cmd_render(args: argparse.Namespace) -> None:
     from .render import render_full, render_shorts
 
     analysis = run_analysis(args.video, cfg, workspace)
-    edl = build_edl(analysis, args.mode, cfg)
+    context = _build_context(cfg, workspace, args.trend, args.refs)
+    edl = build_edl(analysis, args.mode, cfg, context)
     if args.mode == "shorts":
         result = render_shorts(edl, analysis, cfg, workspace)
         print(f"SHORTS RENDERED: {len(result['clips'])} clips in {result['out_dir']}")
@@ -116,6 +119,69 @@ def cmd_render(args: argparse.Namespace) -> None:
     else:
         path = render_full(edl, analysis, cfg, workspace)
         print(f"FULL EDIT: {path}")
+
+
+def _build_context(cfg: dict, workspace: dict, trend_name: str | None,
+                   use_refs: bool) -> dict:
+    """Assemble the trend + reference context for the planner."""
+    context: dict = {}
+    if trend_name:
+        from .trend import load_trend_profile
+        trend = load_trend_profile(trend_name, workspace)
+        if trend:
+            context["trend"] = trend
+    if use_refs:
+        from .reference import reference_style_profile
+        ref_profile = reference_style_profile(workspace)
+        if ref_profile:
+            context["reference"] = ref_profile
+    return context
+
+
+def cmd_trend(args: argparse.Namespace) -> None:
+    cfg = load_config()
+    workspace = workspace_paths(cfg)
+    from .trend import build_trend_profile, load_trend_profile
+
+    if args.build:
+        queries = [q.strip() for q in args.queries.split(",") if q.strip()]
+        if not queries:
+            die("Provide at least one query, e.g. --build \"ai tools, shorts trends\"")
+        profile = build_trend_profile(args.name, queries, cfg, workspace,
+                                      region=args.region)
+        print(f"TREND PROFILE '{profile['name']}': {profile['videos_analyzed']} videos, "
+              f"recommended clip length {profile.get('recommended_clip_length')}")
+    else:
+        profile = load_trend_profile(args.name, workspace)
+        if not profile:
+            die(f"No trend profile '{args.name}' — build one first with --build")
+        print(json.dumps(profile, indent=2, ensure_ascii=False))
+
+
+def cmd_ref(args: argparse.Namespace) -> None:
+    cfg = load_config()
+    workspace = workspace_paths(cfg)
+    from .reference import (add_reference, list_references, reference_style_profile,
+                            search_references)
+
+    if args.action == "add":
+        rec = add_reference(args.video, args.name, cfg, workspace)
+        print(f"REFERENCE ADDED: {rec}")
+    elif args.action == "list":
+        refs = list_references(workspace)
+        if not refs:
+            print("No references stored yet. Add one: ref add <video> --name <name>")
+        for r in refs:
+            print(f"  [{r['id']}] {r['name']}  ({r['path']})")
+    elif args.action == "search":
+        results = search_references(args.query, cfg, workspace)
+        if not results:
+            print("No matching references")
+        for r in results:
+            print(f"  {r['score']}  {r['name']}")
+    elif args.action == "style":
+        profile = reference_style_profile(workspace)
+        print(json.dumps(profile, indent=2, ensure_ascii=False))
 
 
 def _ask_mode() -> str:
@@ -143,8 +209,12 @@ def cmd_run(args: argparse.Namespace) -> None:
 
     log("STEP 3/4 PLAN")
     mode = args.mode or (_ask_mode() if args.interactive else "shorts")
+    context = _build_context(cfg, workspace, args.trend, args.refs)
+    if context:
+        print(f"  context: trend={(context.get('trend') or {}).get('name')}, "
+              f"refs={bool(context.get('reference'))}")
     from .plan import build_edl
-    edl = build_edl(analysis, mode, cfg)
+    edl = build_edl(analysis, mode, cfg, context)
     save_json(edl, f"{workspace['analysis']}/{now_stamp()}_edl_{mode}.json")
     print(f"  mode={mode}, edl saved")
 
@@ -191,18 +261,38 @@ def main(argv: list[str] | None = None) -> None:
     p_plan.add_argument("video")
     p_plan.add_argument("--mode", choices=["shorts", "full"], default="shorts")
     p_plan.add_argument("--interactive", action="store_true")
+    p_plan.add_argument("--trend", help="Trend profile name to apply")
+    p_plan.add_argument("--refs", action="store_true", help="Use reference style profile")
     p_plan.set_defaults(func=cmd_plan)
 
     p_render = sub.add_parser("render", help="Render the EDL")
     p_render.add_argument("video")
     p_render.add_argument("--mode", choices=["shorts", "full"], default="shorts")
+    p_render.add_argument("--trend", help="Trend profile name to apply")
+    p_render.add_argument("--refs", action="store_true", help="Use reference style profile")
     p_render.set_defaults(func=cmd_render)
 
     p_run = sub.add_parser("run", help="Full pipeline: ingest -> analyze -> plan -> render")
     p_run.add_argument("source")
     p_run.add_argument("--mode", choices=["shorts", "full"], default=None)
     p_run.add_argument("--interactive", action="store_true")
+    p_run.add_argument("--trend", help="Trend profile name to apply")
+    p_run.add_argument("--refs", action="store_true", help="Use reference style profile")
     p_run.set_defaults(func=cmd_run)
+
+    p_trend = sub.add_parser("trend", help="Build or inspect trend profiles")
+    p_trend.add_argument("name")
+    p_trend.add_argument("--build", action="store_true", help="Build a fresh profile")
+    p_trend.add_argument("--queries", default="", help="comma-separated niche queries")
+    p_trend.add_argument("--region", default="KE", help="YouTube trending region")
+    p_trend.set_defaults(func=cmd_trend)
+
+    p_ref = sub.add_parser("ref", help="Manage the reference-video library")
+    p_ref.add_argument("action", choices=["add", "list", "search", "style"])
+    p_ref.add_argument("video", nargs="?", help="video path (for add)")
+    p_ref.add_argument("name", nargs="?", help="reference name (for add)")
+    p_ref.add_argument("query", nargs="?", help="search query (for search)")
+    p_ref.set_defaults(func=cmd_ref)
 
     p_web = sub.add_parser("web", help="Start the local web UI")
     p_web.add_argument("--host", default="127.0.0.1")

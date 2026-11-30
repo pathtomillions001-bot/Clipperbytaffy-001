@@ -8,6 +8,7 @@ ollama:
   base_url: http://localhost:11434
   vision_model: qwen3-vl      # vision-language model (Qwen3-VL / Qwen2.5-VL)
   llm_model: qwen3            # text model used by the agent brain
+  embed_model: nomic-embed-text  # embedding model for reference-video RAG
   timeout: 300
 
 whisper:

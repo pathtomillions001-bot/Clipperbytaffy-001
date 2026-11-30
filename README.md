@@ -11,10 +11,13 @@ PySceneDetect. Designed as the Phase 1 core of a pipeline that will later add
 trend research, color grading, AI b-roll and explainer layers (see
 `docs/research/local-video-editing-agent-research.md`).
 
-## What it does today (Phase 1 MVP)
+## What it does today
+
+**Phase 1 MVP** (core pipeline) + **Phase 2** (trend research + reference style).
 
 ```
 ingest  ->  analyze (transcribe + scenes + VLM)  ->  plan (EDL)  ->  render
+                                                      | (context: trend + references)
 ```
 
 - **Ingest** — downloads URLs with yt-dlp (YouTube/Dropbox/Drive/direct) or
@@ -23,11 +26,24 @@ ingest  ->  analyze (transcribe + scenes + VLM)  ->  plan (EDL)  ->  render
   PySceneDetect scene boundaries, Qwen3-VL vision analysis of sampled frames
   (topics, scene descriptions, hooks, engagement notes), and an audio energy
   curve for finding high-energy moments.
-- **Plan** — builds an Edit Decision List:
-  - `shorts`: scores candidate 15–60 s windows (hook strength, energy, scene
-    stability, filler penalty) and ranks the top clips.
+- **Trend research** (`trend`) — searches YouTube (yt-dlp, no API key) and
+  the official trending chart (free YouTube Data API, optional
+  `YOUTUBE_API_KEY`), then the local Qwen model produces a structured **trend
+  profile**: dominant topics, hook formulas, caption styles, recommended clip
+  length. Cached in `workspace/trends/`.
+- **Reference library** (`ref`) — saved reference videos are fingerprinted
+  (visual style stats: brightness/contrast/saturation; transcript embeddings
+  via Ollama) into a local SQLite store. Retrieval is semantic (embed the
+  query, cosine similarity over chunks) with a keyword fallback, so the
+  planner imitates your own successful style.
+- **Plan** — builds an Edit Decision List, informed by the trend + reference
+  context:
+  - `shorts`: scores candidate 15–60 s windows (hook strength + trend-formula
+    boost, energy, scene stability, filler penalty) and ranks the top clips.
   - `full`: removes dead air and filler-only segments, merges the kept
     segments into a timeline.
+  - The EDL carries `grade` hints and `caption_style` from your references
+    for the Phase 3 grading/caption pipeline.
 - **Render** — FFmpeg cutting, face-tracked 9:16 reframing (OpenCV Haar
   cascade + ffmpeg crop expressions), kinetic captions burned in (ASS/libass),
   shorts compilation or full long-form assembly with loudness normalisation.
@@ -59,6 +75,12 @@ python -m videoagent ingest "https://youtu.be/xyz"
 python -m videoagent analyze workspace/inbox/xyz.mp4
 python -m videoagent plan workspace/inbox/xyz.mp4 --mode shorts
 python -m videoagent render workspace/inbox/xyz.mp4 --mode shorts
+
+# Phase 2 — trend research and reference style
+python -m videoagent trend shorts_2026 --build --queries "shorts trends,ai tools,viral clips" --region KE
+python -m videoagent ref add /path/to/my_best_video.mp4 --name best_ever
+python -m videoagent ref list
+python -m videoagent run "https://youtu.be/xyz" --trend shorts_2026 --refs
 ```
 
 Outputs land in:
@@ -101,10 +123,11 @@ docs/research/          full feasibility research report
 tests/                  unit tests for the planning logic
 ```
 
-## Roadmap (researched, next phases)
+## Roadmap
 
-- **Phase 2** — Trend research (yt-dlp search + YouTube Data API) and
-  reference-video style profiles (RAG over your saved videos).
+- ✅ **Phase 1** — core pipeline (ingest, analyze, plan, render, web UI)
+- ✅ **Phase 2** — trend research (yt-dlp search + YouTube Data API) and
+  reference-video style profiles (RAG over your saved videos)
 - **Phase 3** — Agent-driven color grading (frame analysis -> .cube LUTs),
   background music (MusicGen/ACE-Step), TTS narration (Kokoro/Chatterbox),
   audio ducking.

@@ -87,8 +87,54 @@ def _scene_stability(scenes: list[dict], start: float, end: float) -> float:
 def _is_sentence_start(segments: list[dict], idx: int) -> bool:
     if idx == 0:
         return True
-    prev = segments[idx - 1].get("text", "").rstrip()
-    return bool(re.search(r"[.!?]$", prev)) or idx == 0
+    prev = segments[idx - 1].get("text", "").strip()
+    if re.search(r"[.!?]$", prev):
+        return True
+    # The previous segment is a short filler fragment ("um uh hello") — it
+    # is not a real sentence, so the next segment is a valid start.
+    prev_words = re.findall(r"[a-z']+", prev.lower())
+    if len(prev_words) <= 8 and filler_ratio(prev) >= 0.3:
+        return True
+    return False
+
+
+def _word_overlap(a: str, b: str) -> float:
+    wa = set(re.findall(r"[a-z']+", a.lower()))
+    wb = set(re.findall(r"[a-z']+", b.lower()))
+    if not wa or not wb:
+        return 0.0
+    return len(wa & wb) / len(wa | wb)
+
+
+def _trend_hook_boost(hook: str, trend: dict) -> float:
+    """Bonus when a hook matches a formula from the trend profile (0..0.15)."""
+    if not trend:
+        return 0.0
+    formulas = trend.get("hook_formulas") or []
+    best = 0.0
+    for f in formulas:
+        for example in f.get("examples", []):
+            ov = _word_overlap(hook, example)
+            best = max(best, ov)
+    # A question mark matches the "Question" formula family
+    if "?" in hook:
+        best = max(best, 0.1)
+    return round(min(0.15, best * 0.3), 3)
+
+
+def _effective_length(cfg: dict, context: dict) -> tuple[float, float]:
+    """Clip length bounds, overridden by the trend profile if present."""
+    min_len = cfg["shorts"]["min_len"]
+    max_len = cfg["shorts"]["max_len"]
+    trend = (context or {}).get("trend") or {}
+    rcl = trend.get("recommended_clip_length")
+    if isinstance(rcl, list) and len(rcl) == 2:
+        try:
+            min_len = float(rcl[0])
+            max_len = float(rcl[1])
+        except (TypeError, ValueError):
+            pass
+    return min_len, max_len
 
 
 def _build_candidates(transcript_segments: list[dict], energy: list[float],
@@ -99,6 +145,10 @@ def _build_candidates(transcript_segments: list[dict], energy: list[float],
     for i in range(n):
         # Skip windows not starting at a sentence boundary (hook-first rule)
         if not _is_sentence_start(transcript_segments, i):
+            continue
+        hook = transcript_segments[i].get("text", "").strip()
+        # Never start a clip on a filler-dominated opening
+        if hook and filler_ratio(hook) > 0.5 and len(hook.split()) < 8:
             continue
         start = transcript_segments[i]["start"]
         words: list[str] = []
@@ -120,26 +170,29 @@ def _build_candidates(transcript_segments: list[dict], energy: list[float],
             "end": round(end, 2),
             "duration": round(dur, 2),
             "text": text,
-            "hook": transcript_segments[i].get("text", "").strip(),
+            "hook": hook,
         })
     return candidates
 
 
-def _score_candidate(c: dict, energy: list[float], scenes: list[dict]) -> dict:
+def _score_candidate(c: dict, energy: list[float], scenes: list[dict],
+                     trend: dict | None = None) -> dict:
     fillers = filler_ratio(c["text"])
     stability = _scene_stability(scenes, c["start"], c["end"])
     e_score = mean_energy(energy, c["start"], c["end"])
     h_score = hook_score(c["hook"])
     self_containment = 1.0 if 20 <= len(c["text"].split()) <= 220 else 0.5
+    boost = _trend_hook_boost(c["hook"], trend or {})
 
     # Weighted composite (hook matters most for shorts)
     score = (0.35 * h_score + 0.30 * e_score + 0.20 * stability
-             + 0.10 * self_containment - 0.30 * fillers)
+             + 0.10 * self_containment - 0.30 * fillers + boost)
     score = max(0.0, min(1.0, score))
     return {
         **c,
         "score": round(score, 3),
-        "hook_score": h_score,
+        "hook_score": round(h_score + boost, 3),
+        "trend_boost": boost,
         "energy_score": e_score,
         "stability_score": stability,
         "filler_ratio": round(fillers, 3),
@@ -147,15 +200,17 @@ def _score_candidate(c: dict, energy: list[float], scenes: list[dict]) -> dict:
     }
 
 
-def build_shorts_edl(analysis: dict, cfg: dict) -> dict:
+def build_shorts_edl(analysis: dict, cfg: dict, context: dict | None = None) -> dict:
     scfg = cfg["shorts"]
     transcript = analysis.get("transcript", {}).get("segments", [])
     energy = analysis.get("energy", [])
     scenes = analysis.get("scenes", [])
+    trend = (context or {}).get("trend") or {}
 
-    candidates = _build_candidates(transcript, energy, scenes,
-                                   scfg["min_len"], scfg["max_len"])
-    scored = [_score_candidate(c, energy, scenes) for c in candidates]
+    min_len, max_len = _effective_length(cfg, context)
+
+    candidates = _build_candidates(transcript, energy, scenes, min_len, max_len)
+    scored = [_score_candidate(c, energy, scenes, trend) for c in candidates]
     scored.sort(key=lambda c: c["score"], reverse=True)
 
     # Avoid overlapping picks
@@ -171,11 +226,21 @@ def build_shorts_edl(analysis: dict, cfg: dict) -> dict:
     chosen.sort(key=lambda c: c["start"])
     for i, c in enumerate(chosen):
         c["index"] = i + 1
-    return {"mode": "shorts", "clips": chosen,
-            "requested": scfg["count"], "total_candidates": len(scored)}
+
+    edl = {"mode": "shorts", "clips": chosen,
+           "requested": scfg["count"], "total_candidates": len(scored)}
+    if context:
+        edl["context"] = context
+        if (context.get("reference") or {}).get("grade_hints"):
+            edl["grade"] = context["reference"]["grade_hints"]
+        if (context.get("reference") or {}).get("caption_style"):
+            edl["caption_style"] = context["reference"]["caption_style"]
+        if trend:
+            edl["trend_profile"] = trend.get("name")
+    return edl
 
 
-def build_full_edl(analysis: dict, cfg: dict) -> dict:
+def build_full_edl(analysis: dict, cfg: dict, context: dict | None = None) -> dict:
     fcfg = cfg["full"]
     segments = analysis.get("transcript", {}).get("segments", [])
     energy = analysis.get("energy", [])
@@ -204,15 +269,24 @@ def build_full_edl(analysis: dict, cfg: dict) -> dict:
         else:
             merged.append(dict(seg))
 
-    return {"mode": "full", "segments": merged,
-            "removed_dead_air": fcfg.get("remove_dead_air", True),
-            "total_kept": len(merged)}
+    edl = {"mode": "full", "segments": merged,
+           "removed_dead_air": fcfg.get("remove_dead_air", True),
+           "total_kept": len(merged)}
+    if context:
+        edl["context"] = context
+        ref = context.get("reference") or {}
+        if ref.get("grade_hints"):
+            edl["grade"] = ref["grade_hints"]
+        if ref.get("caption_style"):
+            edl["caption_style"] = ref["caption_style"]
+    return edl
 
 
-def build_edl(analysis: dict, mode: str, cfg: dict) -> dict:
-    """Build the EDL for 'shorts' or 'full' mode."""
+def build_edl(analysis: dict, mode: str, cfg: dict,
+              context: dict | None = None) -> dict:
+    """Build the EDL for 'shorts' or 'full' mode, with optional context."""
     if mode == "shorts":
-        return build_shorts_edl(analysis, cfg)
+        return build_shorts_edl(analysis, cfg, context)
     if mode == "full":
-        return build_full_edl(analysis, cfg)
+        return build_full_edl(analysis, cfg, context)
     raise ValueError(f"Unknown mode: {mode} (expected 'shorts' or 'full')")

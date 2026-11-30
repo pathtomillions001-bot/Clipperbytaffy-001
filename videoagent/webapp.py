@@ -53,7 +53,18 @@ def create_app(cfg: dict):
             job["step"] = "plan"
             from .plan import build_edl
             mode = job.get("mode", "shorts")
-            edl = build_edl(analysis, mode, cfg)
+            context: dict = {}
+            if job.get("trend"):
+                from .trend import load_trend_profile
+                trend = load_trend_profile(job["trend"], workspace)
+                if trend:
+                    context["trend"] = trend
+            if job.get("refs"):
+                from .reference import reference_style_profile
+                ref_profile = reference_style_profile(workspace)
+                if ref_profile:
+                    context["reference"] = ref_profile
+            edl = build_edl(analysis, mode, cfg, context)
 
             job["step"] = "render"
             if mode == "shorts":
@@ -83,7 +94,10 @@ def create_app(cfg: dict):
         job_id = uuid.uuid4().hex[:12]
         with lock:
             jobs[job_id] = {"id": job_id, "status": "queued", "step": "queued",
-                            "source": source, "mode": mode, "results": []}
+                            "source": source, "mode": mode,
+                            "trend": (payload or {}).get("trend") or None,
+                            "refs": bool((payload or {}).get("refs")),
+                            "results": []}
         threading.Thread(target=_run_job, args=(job_id, source), daemon=True).start()
         return {"job_id": job_id}
 
