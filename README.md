@@ -58,7 +58,8 @@ ingest  ->  analyze (transcribe + scenes + VLM)  ->  plan (EDL)  ->  render
 - **Background music** (`music`) — locally generated with MusicGen/ACE-Step
   (or a file you provide), mixed under narration with sidechain ducking so
   music never drowns the voice.
-- **TTS narration** (`tts`) — local voiceover with Kokoro-82M, edge-tts or
+- **TTS narration** (`tts`) — local voiceover with Kokoro-82M via kokoro-onnx
+  (onnxruntime, CPU-friendly), edge-tts or
   Piper; drop the narration audio in for full-mode edits.
 - **AI b-roll** (`broll`) — the agent plans insert shots during low-energy
   segments, generates them via a local **ComfyUI** instance (Wan 2.2 / LTX /
