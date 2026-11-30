@@ -156,7 +156,12 @@ def cpu_info():
 
 def disk_info(path=None):
     """Disk type + free space for a given path (or system disk)."""
-    path = path or (sys.drives[0][1] if os.name == "nt" else "/")
+    if os.name == "nt":
+        import string as _string
+        drives = [d + os.sep for d in _string.ascii_uppercase if os.path.exists(d + ":\\")]
+        path = path or (drives[0] if drives else os.getcwd())
+    else:
+        path = path or "/"
     result = {"path": path, "exists": os.path.exists(path), "free_gb": None,
               "total_gb": None, "type": None}
     if not result["exists"]:
