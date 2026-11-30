@@ -15,15 +15,15 @@ set VENV=G:\videoagent\venv
 REM --- Project workspace (footage, outputs, analysis, trends, references) ---
 set VIDEOAGENT_WORKSPACE=G:\videoagent\workspace
 
-REM --- Ollama (app extracted to G:\Ollama, models live under G:\Ollama\models) ---
-set OLLAMA_MODELS=G:\Ollama\models
+REM --- Ollama (app at G:\OllamaApp, models live under G:\OllamaModels) ---
+set OLLAMA_MODELS=G:\OllamaModels
 set OLLAMA_HOST=127.0.0.1:11434
 
 REM --- Hugging Face / whisper model cache on G (keeps downloads off C:) ---
 set HF_HOME=G:\huggingface
 
 REM --- Put venv + ffmpeg on PATH for THIS session only ---
-set PATH=%VENV%\Scripts;G:\ffmpeg\bin;%PATH%
+set PATH=%VENV%\Scripts;G:\ffmpeg\ffmpeg\ffmpeg-9.1-essentials_build\bin;%PATH%
 
 echo.
 echo [videoagent] Environment ready for drive G.
@@ -31,7 +31,7 @@ echo   Python:     %PYTHON_ROOT%
 echo   Venv:       %VENV%
 echo   Workspace:  %VIDEOAGENT_WORKSPACE%
 echo   Ollama:     models=%OLLAMA_MODELS%
-echo   FFmpeg:     G:\ffmpeg\bin
+echo   FFmpeg:     G:\ffmpeg\ffmpeg\ffmpeg-9.1-essentials_build\bin
 echo.
 echo Next: activate the venv, then check the environment:
 echo   call %VENV%\Scripts\activate.bat
