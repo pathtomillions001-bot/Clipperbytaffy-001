@@ -81,3 +81,19 @@ music:
 tts:
   voice: null              # preset voice name, or null for default
   lang_code: a             # Kokoro lang code (a = American English)
+
+broll:
+  enabled: true
+  comfyui_url: http://127.0.0.1:8188   # local ComfyUI instance
+  workflow: workflows/wan22_t2v.json   # ComfyUI workflow JSON (see workflows/)
+  clip_length: 4
+  gap: 6
+  check_interval: 30
+  energy_threshold: 0.18
+  overlay_scale: 0.5
+  overlay_position: bottom-right
+  timeout: 1800
+
+explainer:
+  enabled: true
+  quality: m                           # manim render quality (l=fast, m=medium, h=high)

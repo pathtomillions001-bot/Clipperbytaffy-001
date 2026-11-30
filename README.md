@@ -13,13 +13,15 @@ trend research, color grading, AI b-roll and explainer layers (see
 
 ## What it does today
 
-**Phase 1 MVP** (core pipeline) + **Phase 2** (trend research + reference
-style) + **Phase 3** (color grading, music, narration).
+**Phase 1** (core pipeline) + **Phase 2** (trend research + reference
+style) + **Phase 3** (color grading, music, narration) + **Phase 4**
+(generative b-roll + explainers).
 
 ```
 ingest  ->  analyze (transcribe + scenes + VLM)  ->  plan (EDL)  ->  render
-                                                      | (context: trend + references)
-                                        render: grade (LUT) + music (ducking) + TTS
+                      |                          | (context: trend + references)
+            trend research + ref style         render: grade + music + captions
+            broll plan (ComfyUI)               + b-roll layers + explainers (Manim)
 ```
 
 - **Ingest** — downloads URLs with yt-dlp (YouTube/Dropbox/Drive/direct) or
@@ -58,6 +60,12 @@ ingest  ->  analyze (transcribe + scenes + VLM)  ->  plan (EDL)  ->  render
   music never drowns the voice.
 - **TTS narration** (`tts`) — local voiceover with Kokoro-82M, edge-tts or
   Piper; drop the narration audio in for full-mode edits.
+- **AI b-roll** (`broll`) — the agent plans insert shots during low-energy
+  segments, generates them via a local **ComfyUI** instance (Wan 2.2 / LTX /
+  HunyuanVideo), and layers them onto the edit with FFmpeg overlays.
+- **Explainer videos** (`explainer`) — agent-generated motion-graphics
+  explainers with **Manim Community Edition**: topic + key points ->
+  rendered animation -> TTS narration -> captions, muxed into a finished video.
 
 ## Requirements
 
@@ -95,6 +103,11 @@ python -m videoagent run "https://youtu.be/xyz" --trend shorts_2026 --refs
 
 # Phase 3 — grade + music + narration (full mode)
 python -m videoagent run /path/to/video.mp4 --mode full --refs --music my_track.mp3 --narration voiceover.mp3
+
+# Phase 4 — generative layers
+python -m videoagent broll /path/to/video.mp4                 # plan + generate + layer b-roll (ComfyUI)
+python -m videoagent explainer "How AI video editing works" --points "transcribe,plan,render" --narration "Step one|Step two|Step three"
+python -m videoagent run /path/to/video.mp4 --broll            # b-roll inside the pipeline
 ```
 
 Outputs land in:
@@ -144,8 +157,9 @@ tests/                  unit tests for the planning logic
   reference-video style profiles (RAG over your saved videos)
 - ✅ **Phase 3** — agent-driven color grading (.cube LUTs), background music
   (MusicGen/ACE-Step) with sidechain ducking, TTS narration (Kokoro/edge-tts/Piper)
-- **Phase 4** — Generative layers: ComfyUI b-roll inserts (Wan 2.2 / LTX) and
-  Manim explainer animations.
+- ✅ **Phase 4** — generative layers: ComfyUI b-roll inserts (Wan 2.2 / LTX /
+  HunyuanVideo) and Manim explainer animations with TTS + captions
+- **Next** — web UI polish, batch pipelines, export presets per platform.
 
 ## Hardware notes
 

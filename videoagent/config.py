@@ -98,6 +98,22 @@ DEFAULTS: dict = {
         "voice": None,
         "lang_code": "a",
     },
+    "broll": {
+        "enabled": True,
+        "comfyui_url": "http://127.0.0.1:8188",
+        "workflow": None,          # path to a ComfyUI workflow JSON
+        "clip_length": 4,
+        "gap": 6,
+        "check_interval": 30,
+        "energy_threshold": 0.18,
+        "overlay_scale": 0.5,
+        "overlay_position": "bottom-right",
+        "timeout": 1800,
+    },
+    "explainer": {
+        "enabled": True,
+        "quality": "m",
+    },
 }
 
 

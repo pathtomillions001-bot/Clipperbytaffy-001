@@ -206,6 +206,46 @@ def cmd_ref(args: argparse.Namespace) -> None:
         print(json.dumps(profile, indent=2, ensure_ascii=False))
 
 
+def cmd_broll(args: argparse.Namespace) -> None:
+    cfg = load_config()
+    workspace = workspace_paths(cfg)
+    from .analyze import run_analysis
+    from .broll import generate_broll, overlay_broll, plan_broll
+
+    analysis = run_analysis(args.video, cfg, workspace)
+    inserts = plan_broll(analysis, cfg)
+    if not inserts:
+        print("No b-roll inserts planned for this video")
+        return
+    out_dir = str(Path(workspace["root"]) / "broll")
+    for ins in inserts:
+        video = generate_broll(ins["prompt"], out_dir, cfg)
+        if video:
+            ins["video"] = video
+    layered = overlay_broll(args.video, inserts, out_dir, cfg)
+    if layered:
+        print(f"B-ROLL LAYERED: {layered}")
+    else:
+        print("B-roll generation/overlay did not produce an output "
+              "(check ComfyUI is running and workflow configured)")
+
+
+def cmd_explainer(args: argparse.Namespace) -> None:
+    cfg = load_config()
+    workspace = workspace_paths(cfg)
+    from .explainer import render_explainer
+
+    points = [p.strip() for p in args.points.split(",") if p.strip()] if args.points else []
+    narration = None
+    if args.narration:
+        narration = [n.strip() for n in args.narration.split("|") if n.strip()]
+    result = render_explainer(args.topic, points, cfg, workspace, narration_lines=narration)
+    if result:
+        print(f"EXPLAINER VIDEO: {result}")
+    else:
+        print("Explainer generation failed (install manim: pip install manim)")
+
+
 def _ask_mode() -> str:
     print("\nWhat should the agent produce?")
     print("  1) Short clips (15-60s, trending style, 9:16)")
@@ -242,6 +282,30 @@ def cmd_run(args: argparse.Namespace) -> None:
 
     log("STEP 4/4 RENDER")
     grade_lut = _prepare_grade(cfg, workspace, edl, video)
+
+    # Explainer: standalone generated explainer video (runs alongside the edit)
+    if args.explainer_script:
+        from .explainer import render_explainer
+        topic, _, points_csv = args.explainer_script.partition(":")
+        points = [p.strip() for p in points_csv.split(",") if p.strip()]
+        explainer = render_explainer(topic.strip(), points, cfg, workspace)
+        if explainer:
+            print(f"EXPLAINER VIDEO: {explainer}")
+
+    # B-roll: generate + layer AI b-roll onto the source
+    broll_video = None
+    if args.broll:
+        from .broll import generate_broll, overlay_broll, plan_broll
+        inserts = plan_broll(analysis, cfg)
+        broll_dir = str(Path(workspace["root"]) / "broll")
+        for ins in inserts:
+            bv = generate_broll(ins["prompt"], broll_dir, cfg)
+            if bv:
+                ins["video"] = bv
+        broll_video = overlay_broll(video, inserts, broll_dir, cfg)
+        if broll_video:
+            print(f"B-ROLL LAYERED: {broll_video}")
+
     if mode == "shorts":
         from .render import render_shorts
         result = render_shorts(edl, analysis, cfg, workspace,
@@ -308,7 +372,20 @@ def main(argv: list[str] | None = None) -> None:
     p_run.add_argument("--refs", action="store_true", help="Use reference style profile")
     p_run.add_argument("--music", help="Background music file (or omit)")
     p_run.add_argument("--narration", help="Narration audio file (full mode)")
+    p_run.add_argument("--broll", action="store_true", help="Generate + layer AI b-roll (ComfyUI)")
+    p_run.add_argument("--explainer-script",
+                       help="Generate an explainer video: 'Topic: point1,point2'")
     p_run.set_defaults(func=cmd_run)
+
+    p_broll = sub.add_parser("broll", help="Generate + layer AI b-roll onto a video")
+    p_broll.add_argument("video")
+    p_broll.set_defaults(func=cmd_broll)
+
+    p_explainer = sub.add_parser("explainer", help="Generate an explainer video (Manim + TTS)")
+    p_explainer.add_argument("topic")
+    p_explainer.add_argument("--points", default="", help="comma-separated key points")
+    p_explainer.add_argument("--narration", default="", help="narration lines separated by |")
+    p_explainer.set_defaults(func=cmd_explainer)
 
     p_trend = sub.add_parser("trend", help="Build or inspect trend profiles")
     p_trend.add_argument("name")
