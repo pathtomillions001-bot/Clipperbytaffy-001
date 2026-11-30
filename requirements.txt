@@ -1,5 +1,6 @@
 # Core pipeline
 faster-whisper>=1.0.0        # transcription with word-level timestamps
+av>=12.0.0,<19               # PyAV — pinned below 19: faster-whisper uses av.open(metadata_errors=...) which PyAV 19+ removed
 scenedetect>=0.6.2           # PySceneDetect scene boundaries
 opencv-python>=4.8.0         # face detection for reframing (+ frame ops)
 yt-dlp>=2024.1.0             # download YouTube/Dropbox/direct links
