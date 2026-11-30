@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -38,11 +39,17 @@ def run_cmd(cmd: list[str], timeout: int = 3600, cwd: str | None = None) -> subp
     """Run a command, streaming nothing, return completed process.
 
     The first element is resolved via which() so executables registered in
-    extra bin dirs (e.g. ffmpeg) work even when not on PATH.
+    extra bin dirs (e.g. ffmpeg) work even when not on PATH. The extra bin
+    dirs are also prepended to PATH for the child process, so tools like
+    yt-dlp can find ffmpeg/deno too.
     """
     resolved = [which(cmd[0]) or cmd[0]] + cmd[1:]
     log(f"$ {' '.join(resolved)}")
-    return subprocess.run(resolved, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+    env = os.environ.copy()
+    if _EXTRA_BIN_DIRS:
+        env["PATH"] = os.pathsep.join(_EXTRA_BIN_DIRS) + os.pathsep + env.get("PATH", "")
+    return subprocess.run(resolved, capture_output=True, text=True,
+                          timeout=timeout, cwd=cwd, env=env)
 
 
 def ensure_dir(path: str) -> str:
