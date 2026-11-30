@@ -22,8 +22,8 @@ set OLLAMA_HOST=127.0.0.1:11434
 REM --- Hugging Face / whisper model cache on G (keeps downloads off C:) ---
 set HF_HOME=G:\huggingface
 
-REM --- Put venv + ffmpeg on PATH for THIS session only ---
-set PATH=%VENV%\Scripts;G:\ffmpeg\ffmpeg\ffmpeg-9.1-essentials_build\bin;%PATH%
+REM --- Put venv + ffmpeg + ollama on PATH for THIS session only ---
+set PATH=%VENV%\Scripts;G:\ffmpeg\ffmpeg\ffmpeg-9.1-essentials_build\bin;G:\OllamaApp;%PATH%
 
 echo.
 echo [videoagent] Environment ready for drive G.
