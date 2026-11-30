@@ -13,11 +13,13 @@ trend research, color grading, AI b-roll and explainer layers (see
 
 ## What it does today
 
-**Phase 1 MVP** (core pipeline) + **Phase 2** (trend research + reference style).
+**Phase 1 MVP** (core pipeline) + **Phase 2** (trend research + reference
+style) + **Phase 3** (color grading, music, narration).
 
 ```
 ingest  ->  analyze (transcribe + scenes + VLM)  ->  plan (EDL)  ->  render
                                                       | (context: trend + references)
+                                        render: grade (LUT) + music (ducking) + TTS
 ```
 
 - **Ingest** — downloads URLs with yt-dlp (YouTube/Dropbox/Drive/direct) or
@@ -47,6 +49,15 @@ ingest  ->  analyze (transcribe + scenes + VLM)  ->  plan (EDL)  ->  render
 - **Render** — FFmpeg cutting, face-tracked 9:16 reframing (OpenCV Haar
   cascade + ffmpeg crop expressions), kinetic captions burned in (ASS/libass),
   shorts compilation or full long-form assembly with loudness normalisation.
+- **Color grading** (`grade`) — the agent measures the footage's
+  brightness/contrast/saturation and bakes a deterministic 33³ `.cube` 3D
+  LUT (via FFmpeg `lut3d`) that matches your reference style or a look preset
+  (neutral/cinematic/warm/cool/vivid). The same LUT loads in DaVinci/Premiere.
+- **Background music** (`music`) — locally generated with MusicGen/ACE-Step
+  (or a file you provide), mixed under narration with sidechain ducking so
+  music never drowns the voice.
+- **TTS narration** (`tts`) — local voiceover with Kokoro-82M, edge-tts or
+  Piper; drop the narration audio in for full-mode edits.
 
 ## Requirements
 
@@ -81,6 +92,9 @@ python -m videoagent trend shorts_2026 --build --queries "shorts trends,ai tools
 python -m videoagent ref add /path/to/my_best_video.mp4 --name best_ever
 python -m videoagent ref list
 python -m videoagent run "https://youtu.be/xyz" --trend shorts_2026 --refs
+
+# Phase 3 — grade + music + narration (full mode)
+python -m videoagent run /path/to/video.mp4 --mode full --refs --music my_track.mp3 --narration voiceover.mp3
 ```
 
 Outputs land in:
@@ -128,9 +142,8 @@ tests/                  unit tests for the planning logic
 - ✅ **Phase 1** — core pipeline (ingest, analyze, plan, render, web UI)
 - ✅ **Phase 2** — trend research (yt-dlp search + YouTube Data API) and
   reference-video style profiles (RAG over your saved videos)
-- **Phase 3** — Agent-driven color grading (frame analysis -> .cube LUTs),
-  background music (MusicGen/ACE-Step), TTS narration (Kokoro/Chatterbox),
-  audio ducking.
+- ✅ **Phase 3** — agent-driven color grading (.cube LUTs), background music
+  (MusicGen/ACE-Step) with sidechain ducking, TTS narration (Kokoro/edge-tts/Piper)
 - **Phase 4** — Generative layers: ComfyUI b-roll inserts (Wan 2.2 / LTX) and
   Manim explainer animations.
 

@@ -9,8 +9,12 @@ numpy>=1.24                  # audio/frame numerics
 fastapi>=0.110.0
 uvicorn>=0.29.0
 
-# Optional (trend research, Phase 2)
-# requests>=2.31.0
+# Optional (Phase 3 — choose what you need)
+audiocraft>=1.2.0      # MusicGen background music generation (needs GPU)
+kokoro>=0.9.0          # local TTS narration
+edge-tts>=6.1.0        # free neural TTS (needs internet)
+# piper-tts>=1.2.0     # offline TTS fallback
 
 # Note: Ollama is NOT a pip package — install from https://ollama.com
 # and pull models:  ollama pull qwen3-vl   ollama pull qwen3
+#                 ollama pull nomic-embed-text   (reference RAG)

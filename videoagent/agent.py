@@ -18,6 +18,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from pathlib import Path
 
 from .config import load_config, workspace_paths
 from .utils import die, load_json, log, now_stamp, save_json, which
@@ -111,14 +112,35 @@ def cmd_render(args: argparse.Namespace) -> None:
     analysis = run_analysis(args.video, cfg, workspace)
     context = _build_context(cfg, workspace, args.trend, args.refs)
     edl = build_edl(analysis, args.mode, cfg, context)
+    grade_lut = _prepare_grade(cfg, workspace, edl, args.video)
+
     if args.mode == "shorts":
-        result = render_shorts(edl, analysis, cfg, workspace)
+        result = render_shorts(edl, analysis, cfg, workspace,
+                               grade_lut=grade_lut, music_path=args.music)
         print(f"SHORTS RENDERED: {len(result['clips'])} clips in {result['out_dir']}")
         if result["compilation"]:
             print(f"  compilation: {result['compilation']}")
     else:
-        path = render_full(edl, analysis, cfg, workspace)
+        path = render_full(edl, analysis, cfg, workspace,
+                           grade_lut=grade_lut, music_path=args.music,
+                           narration_path=args.narration)
         print(f"FULL EDIT: {path}")
+
+
+def _prepare_grade(cfg: dict, workspace: dict, edl: dict, video: str) -> str | None:
+    """Build the grading LUT from the EDL's grade hints (reference style)."""
+    gcfg = cfg["grade"]
+    if not gcfg.get("enabled", True):
+        return None
+    try:
+        from .grade import build_grade_lut
+        lut_dir = str(Path(workspace["root"]) / gcfg.get("lut_dir", "luts"))
+        return build_grade_lut(video, cfg, lut_dir=lut_dir,
+                               target_style=edl.get("grade"),
+                               style=gcfg.get("style", "neutral"))
+    except Exception as e:
+        log(f"Grade preparation failed (continuing without grade): {e}")
+        return None
 
 
 def _build_context(cfg: dict, workspace: dict, trend_name: str | None,
@@ -219,15 +241,19 @@ def cmd_run(args: argparse.Namespace) -> None:
     print(f"  mode={mode}, edl saved")
 
     log("STEP 4/4 RENDER")
+    grade_lut = _prepare_grade(cfg, workspace, edl, video)
     if mode == "shorts":
         from .render import render_shorts
-        result = render_shorts(edl, analysis, cfg, workspace)
+        result = render_shorts(edl, analysis, cfg, workspace,
+                               grade_lut=grade_lut, music_path=args.music)
         print(f"\nDONE — short clips in: {result['out_dir']}")
         if result["compilation"]:
             print(f"Compilation: {result['compilation']}")
     else:
         from .render import render_full
-        path = render_full(edl, analysis, cfg, workspace)
+        path = render_full(edl, analysis, cfg, workspace,
+                           grade_lut=grade_lut, music_path=args.music,
+                           narration_path=args.narration)
         print(f"\nDONE — full edit: {path}")
 
 
@@ -270,6 +296,8 @@ def main(argv: list[str] | None = None) -> None:
     p_render.add_argument("--mode", choices=["shorts", "full"], default="shorts")
     p_render.add_argument("--trend", help="Trend profile name to apply")
     p_render.add_argument("--refs", action="store_true", help="Use reference style profile")
+    p_render.add_argument("--music", help="Background music file (or omit)")
+    p_render.add_argument("--narration", help="Narration audio file (full mode)")
     p_render.set_defaults(func=cmd_render)
 
     p_run = sub.add_parser("run", help="Full pipeline: ingest -> analyze -> plan -> render")
@@ -278,6 +306,8 @@ def main(argv: list[str] | None = None) -> None:
     p_run.add_argument("--interactive", action="store_true")
     p_run.add_argument("--trend", help="Trend profile name to apply")
     p_run.add_argument("--refs", action="store_true", help="Use reference style profile")
+    p_run.add_argument("--music", help="Background music file (or omit)")
+    p_run.add_argument("--narration", help="Narration audio file (full mode)")
     p_run.set_defaults(func=cmd_run)
 
     p_trend = sub.add_parser("trend", help="Build or inspect trend profiles")

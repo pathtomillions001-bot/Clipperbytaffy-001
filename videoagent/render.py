@@ -213,8 +213,10 @@ def _write_ass(ass_text: str, out_dir: str, name: str) -> str:
 
 def render_clip(source: str, clip: dict, out_dir: str, cfg: dict,
                 transcript_segments: list[dict], mode: str = "shorts",
-                ratio: str = "9:16", hook: str | None = None) -> str:
-    """Render a single clip (with reframe + captions) to out_dir."""
+                ratio: str = "9:16", hook: str | None = None,
+                grade_lut: str | None = None,
+                music_path: str | None = None) -> str:
+    """Render a single clip (with reframe + captions + grade + music)."""
     if not which("ffmpeg"):
         raise RuntimeError("ffmpeg not found. Install FFmpeg.")
 
@@ -235,6 +237,9 @@ def render_clip(source: str, clip: dict, out_dir: str, cfg: dict,
     vf = (f"crop={crop_w:.0f}:{crop_h:.0f}:'{expr_x}':'{expr_y}',"
           f"scale={out_w}:{out_h}:flags=lanczos,setsar=1")
 
+    if grade_lut:
+        vf += f",lut3d='{escape_ffmpeg_path(grade_lut)}':interp=tetrahedral"
+
     name = f"clip{clip.get('index', 1)}_{safe_filename(source.split('/')[-1])}"
     ass_path = _write_ass(build_ass(clip, transcript_segments, cfg, (out_w, out_h), hook),
                           out_dir, name)
@@ -243,17 +248,40 @@ def render_clip(source: str, clip: dict, out_dir: str, cfg: dict,
     vf += f",subtitles='{escape_ffmpeg_path(rel_ass)}'"
 
     out_path = str(Path(out_dir) / f"{name}.mp4")
-    cmd = [
-        "ffmpeg", "-y",
-        "-ss", f"{clip['start']}", "-to", f"{clip['end']}",
-        "-i", source,
-        "-vf", vf,
-        "-c:v", "libx264", "-preset", cfg["render"]["preset"],
-        "-crf", str(cfg["render"]["crf"]),
-        "-c:a", "aac", "-b:a", "192k",
-        "-movflags", "+faststart",
-        out_path,
-    ]
+    dur = clip["end"] - clip["start"]
+
+    if music_path:
+        from .music import _duck_filter
+        mcfg = cfg["music"]
+        graph = _duck_filter(mcfg.get("volume", 0.35), 1.0,
+                             mcfg.get("ducking", True), mcfg)
+        cmd = [
+            "ffmpeg", "-y",
+            "-ss", f"{clip['start']}", "-to", f"{clip['end']}",
+            "-i", source,
+            "-i", music_path,
+            "-vf", vf,
+            "-filter_complex", graph,
+            "-map", "0:v", "-map", "[aout]",
+            "-t", f"{dur}",
+            "-c:v", "libx264", "-preset", cfg["render"]["preset"],
+            "-crf", str(cfg["render"]["crf"]),
+            "-c:a", "aac", "-b:a", "192k",
+            "-movflags", "+faststart",
+            out_path,
+        ]
+    else:
+        cmd = [
+            "ffmpeg", "-y",
+            "-ss", f"{clip['start']}", "-to", f"{clip['end']}",
+            "-i", source,
+            "-vf", vf,
+            "-c:v", "libx264", "-preset", cfg["render"]["preset"],
+            "-crf", str(cfg["render"]["crf"]),
+            "-c:a", "aac", "-b:a", "192k",
+            "-movflags", "+faststart",
+            out_path,
+        ]
     proc = run_cmd(cmd, timeout=3600, cwd=out_dir)
     if proc.returncode != 0:
         log(f"Clip render failed for index {clip.get('index')}: {proc.stderr[-800:]}")
@@ -262,7 +290,9 @@ def render_clip(source: str, clip: dict, out_dir: str, cfg: dict,
     return out_path
 
 
-def render_shorts(edl: dict, analysis: dict, cfg: dict, workspace: dict) -> dict:
+def render_shorts(edl: dict, analysis: dict, cfg: dict, workspace: dict,
+                  grade_lut: str | None = None,
+                  music_path: str | None = None) -> dict:
     """Render all shorts clips. Returns dict of paths + optional compilation."""
     source = analysis["source"]
     transcript = analysis.get("transcript", {}).get("segments", [])
@@ -274,7 +304,9 @@ def render_shorts(edl: dict, analysis: dict, cfg: dict, workspace: dict) -> dict
         try:
             paths.append(render_clip(source, clip, out_dir, cfg, transcript,
                                      mode="shorts", ratio=cfg["shorts"]["target_ratio"],
-                                     hook=clip.get("hook")))
+                                     hook=clip.get("hook"),
+                                     grade_lut=grade_lut,
+                                     music_path=music_path))
         except Exception as e:
             log(f"Skipping clip {clip.get('index')}: {e}")
 
@@ -285,8 +317,11 @@ def render_shorts(edl: dict, analysis: dict, cfg: dict, workspace: dict) -> dict
     return {"clips": paths, "compilation": compilation, "out_dir": out_dir}
 
 
-def render_full(edl: dict, analysis: dict, cfg: dict, workspace: dict) -> str:
-    """Assemble the full edit from kept segments (concat + fades + loudnorm)."""
+def render_full(edl: dict, analysis: dict, cfg: dict, workspace: dict,
+                grade_lut: str | None = None,
+                music_path: str | None = None,
+                narration_path: str | None = None) -> str:
+    """Assemble the full edit (concat + grade + music/narration + loudnorm)."""
     source = analysis["source"]
     out_dir = workspace["full"]
     if not which("ffmpeg"):
@@ -315,14 +350,65 @@ def render_full(edl: dict, analysis: dict, cfg: dict, workspace: dict) -> str:
         parts.append(tmp)
 
     out_path = str(Path(out_dir) / f"full_edit_{now_stamp()}.mp4")
+
+    # Final pass: grade (if any) + music + narration + loudnorm
     cmd = ["ffmpeg", "-y", "-f", "concat", "-safe", "0",
-           "-i", _concat_list_file(parts, out_dir),
-           "-c:v", "libx264", "-preset", cfg["render"]["preset"],
-           "-crf", str(cfg["render"]["crf"]),
-           "-c:a", "aac", "-b:a", "192k"]
-    if cfg["render"].get("loudnorm"):
-        cmd += ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
-    cmd += ["-movflags", "+faststart", out_path]
+           "-i", _concat_list_file(parts, out_dir)]
+    vf = None
+    if grade_lut:
+        vf = f"lut3d='{escape_ffmpeg_path(grade_lut)}':interp=tetrahedral,format=yuv420p"
+
+    if music_path or narration_path:
+        # Build a combined audio filter graph over the concatenated file
+        # plus music + narration inputs.
+        n_inputs = 1
+        if music_path:
+            cmd += ["-i", music_path]
+            n_inputs += 1
+        if narration_path:
+            cmd += ["-i", narration_path]
+            n_inputs += 1
+
+        graph_parts: list[str] = []
+        if narration_path:
+            graph_parts.append(f"[{n_inputs - 1}:a]volume=1.0[nar]")
+        if music_path:
+            music_idx = n_inputs - (2 if narration_path else 1)
+            vol = cfg["music"].get("volume", 0.35)
+            sc = (f"sidechaincompress=threshold={cfg['music']['threshold']}:"
+                  f"ratio={cfg['music']['ratio']}:attack={cfg['music']['attack']}:"
+                  f"release={cfg['music']['release']}:level_sc=1")
+            if narration_path:
+                graph_parts.append(
+                    f"[{music_idx}:a]volume={vol}[m];"
+                    f"[m][{n_inputs - 1}:a]{sc}[duck]")
+                graph_parts.append(
+                    f"[0:a][nar][duck]amix=inputs=3:"
+                    f"duration=first:dropout_transition=0[aout]")
+            else:
+                graph_parts.append(
+                    f"[{music_idx}:a]volume={vol}[m];"
+                    f"[m][0:a]{sc}[duck]")
+                graph_parts.append(
+                    f"[0:a][duck]amix=inputs=2:"
+                    f"duration=first:dropout_transition=0[aout]")
+
+        cmd += ["-filter_complex", ";".join(graph_parts)]
+        if vf:
+            cmd += ["-vf", vf]
+        cmd += ["-map", "0:v", "-map", "[aout]"]
+    else:
+        if vf:
+            cmd += ["-vf", vf]
+        cmd += ["-c:a", "aac", "-b:a", "192k"]
+        if cfg["render"].get("loudnorm"):
+            cmd += ["-af", "loudnorm=I=-16:TP=-1.5:LRA=11"]
+
+    cmd += ["-c:v", "libx264", "-preset", cfg["render"]["preset"],
+            "-crf", str(cfg["render"]["crf"]),
+            "-c:a", "aac", "-b:a", "192k",
+            "-movflags", "+faststart", out_path]
+
     proc = run_cmd(cmd, timeout=7200, cwd=out_dir)
     if proc.returncode != 0:
         log(f"Full render failed: {proc.stderr[-800:]}")

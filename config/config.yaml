@@ -62,3 +62,22 @@ captions:
 outputs:
   shorts_dir: shorts
   full_dir: full
+
+grade:
+  enabled: true
+  style: neutral          # neutral | cinematic | warm | cool | vivid
+  lut_dir: luts
+  lut_size: 33
+
+music:
+  volume: 0.35            # background music volume (0..1)
+  ducking: true           # sidechain-duck music under narration
+  threshold: 0.02
+  ratio: 8
+  attack: 200
+  release: 400
+  prompt: "upbeat cinematic background, no vocals"
+
+tts:
+  voice: null              # preset voice name, or null for default
+  lang_code: a             # Kokoro lang code (a = American English)

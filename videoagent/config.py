@@ -79,6 +79,25 @@ DEFAULTS: dict = {
         "shorts_dir": "shorts",
         "full_dir": "full",
     },
+    "grade": {
+        "enabled": True,
+        "style": "neutral",
+        "lut_dir": "luts",
+        "lut_size": 33,
+    },
+    "music": {
+        "volume": 0.35,
+        "ducking": True,
+        "threshold": 0.02,
+        "ratio": 8,
+        "attack": 200,
+        "release": 400,
+        "prompt": "upbeat cinematic background, no vocals",
+    },
+    "tts": {
+        "voice": None,
+        "lang_code": "a",
+    },
 }
 
 
