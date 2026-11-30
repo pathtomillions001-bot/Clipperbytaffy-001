@@ -21,7 +21,10 @@ from pathlib import Path
 DEFAULTS: dict = {
     "workspace": "workspace",
     "ffmpeg": {
-        "bin": "",                # optional extra dir to search for ffmpeg/ffprobe
+        "bin": "",                # optional extra dir (or list of dirs) for ffmpeg/ffprobe
+    },
+    "tools": {
+        "bin_dirs": [],           # extra dirs for deno/yt-dlp/other tools
     },
     "ollama": {
         "base_url": "http://localhost:11434",
@@ -167,7 +170,15 @@ def load_config(config_path: str | None = None) -> dict:
     ff_bin = cfg.get("ffmpeg", {}).get("bin") or os.environ.get("VIDEOAGENT_FFMPEG_BIN", "")
     if ff_bin:
         from .utils import add_bin_dir
-        add_bin_dir(ff_bin)
+        bin_dirs = ff_bin if isinstance(ff_bin, list) else [ff_bin]
+        for d in bin_dirs:
+            add_bin_dir(d)
+
+    # Register extra tool bin dirs (deno, yt-dlp, etc.)
+    from .utils import add_bin_dir
+    for d in cfg.get("tools", {}).get("bin_dirs", []) or []:
+        if d:
+            add_bin_dir(d)
 
     return cfg
 
