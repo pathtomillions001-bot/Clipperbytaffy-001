@@ -1,1 +1,120 @@
-# Clipperbytaffy-001
+# Video Editing Agent — Local, Self-Hosted
+
+An AI video editing agent that runs entirely on your own computer (no cloud
+subscription, no per-minute fees). It ingests raw videos from **YouTube,
+Dropbox, direct links or local files**, analyzes them step by step, lets you
+choose between a **full edited long-form video** or **short trending clips**,
+and delivers finished, downloadable videos on your local machine.
+
+Built on Ollama (Qwen vision + text models), FFmpeg, faster-whisper and
+PySceneDetect. Designed as the Phase 1 core of a pipeline that will later add
+trend research, color grading, AI b-roll and explainer layers (see
+`docs/research/local-video-editing-agent-research.md`).
+
+## What it does today (Phase 1 MVP)
+
+```
+ingest  ->  analyze (transcribe + scenes + VLM)  ->  plan (EDL)  ->  render
+```
+
+- **Ingest** — downloads URLs with yt-dlp (YouTube/Dropbox/Drive/direct) or
+  copies local files into the workspace.
+- **Analyze** — faster-whisper transcription (word-level timestamps),
+  PySceneDetect scene boundaries, Qwen3-VL vision analysis of sampled frames
+  (topics, scene descriptions, hooks, engagement notes), and an audio energy
+  curve for finding high-energy moments.
+- **Plan** — builds an Edit Decision List:
+  - `shorts`: scores candidate 15–60 s windows (hook strength, energy, scene
+    stability, filler penalty) and ranks the top clips.
+  - `full`: removes dead air and filler-only segments, merges the kept
+    segments into a timeline.
+- **Render** — FFmpeg cutting, face-tracked 9:16 reframing (OpenCV Haar
+  cascade + ffmpeg crop expressions), kinetic captions burned in (ASS/libass),
+  shorts compilation or full long-form assembly with loudness normalisation.
+
+## Requirements
+
+- **FFmpeg** (with ffprobe) — install from [ffmpeg.org](https://ffmpeg.org) /
+  `winget install Gyan.FFmpeg` on Windows
+- **Ollama** — [ollama.com](https://ollama.com)
+  - `ollama pull qwen3-vl` (vision model) and `ollama pull qwen3` (text model)
+- **Python 3.8+** with:
+  - `pip install -r requirements.txt`
+  - (recommended) `pip install faster-whisper scenedetect opencv-python yt-dlp`
+
+## Quick start
+
+```bash
+# 1. Check your environment
+python -m videoagent doctor
+
+# 2. Run the full pipeline on a video (shorts mode by default)
+python -m videoagent run "https://www.youtube.com/watch?v=..." --mode shorts
+
+# 3. Or interactively: it will ask full vs shorts after analysis
+python -m videoagent run /path/to/video.mp4 --interactive
+
+# Or step by step
+python -m videoagent ingest "https://youtu.be/xyz"
+python -m videoagent analyze workspace/inbox/xyz.mp4
+python -m videoagent plan workspace/inbox/xyz.mp4 --mode shorts
+python -m videoagent render workspace/inbox/xyz.mp4 --mode shorts
+```
+
+Outputs land in:
+- `workspace/outputs/shorts/` — individual clips + `compilation_*.mp4`
+- `workspace/outputs/full/` — `full_edit_*.mp4`
+
+## Web UI (local host)
+
+```bash
+pip install fastapi uvicorn
+python -m videoagent web --host 127.0.0.1 --port 8000
+```
+
+Open `http://127.0.0.1:8000`, paste a URL or local path, pick the mode, and
+download results.
+
+## Configuration
+
+Edit `config/config.yaml` (model names, clip count/length, reframer, caption
+styles, render quality). Environment overrides: `VIDEOAGENT_WORKSPACE`,
+`VIDEOAGENT_OLLAMA_URL`, `VIDEOAGENT_VISION_MODEL`, `VIDEOAGENT_LLM_MODEL`.
+
+## Project layout
+
+```
+videoagent/
+  config.py        configuration loading (yaml + env)
+  ingest.py        URL/file -> local workspace
+  transcribe.py    faster-whisper (word-level timestamps)
+  scene_detect.py  PySceneDetect (ffmpeg fallback)
+  vlm.py           Qwen3-VL vision analysis via Ollama
+  analyze.py       analysis orchestration + audio energy curve
+  plan.py          EDL building, scoring, hook/filler heuristics  (unit-tested)
+  render.py        FFmpeg cutting, reframe, captions, assembly
+  agent.py         CLI orchestrator (ingest->analyze->plan->render)
+  webapp.py        FastAPI dashboard
+scripts/
+  capability_check.py   hardware/drive capability check for your laptop
+docs/research/          full feasibility research report
+tests/                  unit tests for the planning logic
+```
+
+## Roadmap (researched, next phases)
+
+- **Phase 2** — Trend research (yt-dlp search + YouTube Data API) and
+  reference-video style profiles (RAG over your saved videos).
+- **Phase 3** — Agent-driven color grading (frame analysis -> .cube LUTs),
+  background music (MusicGen/ACE-Step), TTS narration (Kokoro/Chatterbox),
+  audio ducking.
+- **Phase 4** — Generative layers: ComfyUI b-roll inserts (Wan 2.2 / LTX) and
+  Manim explainer animations.
+
+## Hardware notes
+
+The external hard drive is the media/model library — use an **SSD** (not a
+spinning HDD) for it. The computer's GPU is the real engine: 16 GB VRAM is
+the comfortable minimum for the full stack, 8 GB runs the lean build,
+CPU-only is only viable for analysis. Run `scripts/capability_check.py` on
+your machine to confirm your tier.

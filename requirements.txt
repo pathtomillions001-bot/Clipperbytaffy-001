@@ -1,0 +1,16 @@
+# Core pipeline
+faster-whisper>=1.0.0        # transcription with word-level timestamps
+scenedetect>=0.6.2           # PySceneDetect scene boundaries
+opencv-python>=4.8.0         # face detection for reframing (+ frame ops)
+yt-dlp>=2024.1.0             # download YouTube/Dropbox/direct links
+numpy>=1.24                  # audio/frame numerics
+
+# Optional (web UI)
+fastapi>=0.110.0
+uvicorn>=0.29.0
+
+# Optional (trend research, Phase 2)
+# requests>=2.31.0
+
+# Note: Ollama is NOT a pip package — install from https://ollama.com
+# and pull models:  ollama pull qwen3-vl   ollama pull qwen3

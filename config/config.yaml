@@ -1,0 +1,63 @@
+# Video Editing Agent — configuration
+# Edit these values to match your machine. Environment variables
+# (VIDEOAGENT_*) override everything here.
+
+workspace: workspace
+
+ollama:
+  base_url: http://localhost:11434
+  vision_model: qwen3-vl      # vision-language model (Qwen3-VL / Qwen2.5-VL)
+  llm_model: qwen3            # text model used by the agent brain
+  timeout: 300
+
+whisper:
+  model: large-v3-turbo       # or "large-v3" for max accuracy
+  device: auto                # auto | cpu | cuda
+  compute_type: int8          # int8 (fast/lean) or float16 (best, GPU)
+  beam_size: 5
+
+scene:
+  threshold: 0.4              # scene-cut sensitivity (0.3 = looser, 0.5 = stricter)
+  min_scene_len: 0.5
+
+vlm:
+  sample_fps: 0.25            # 1 frame every 4 seconds
+  max_frames: 24
+  frame_scale: 512
+
+shorts:
+  count: 10                   # how many clips to produce
+  min_len: 15                 # seconds
+  max_len: 60                 # seconds
+  target_ratio: "9:16"        # 9:16 | 1:1 | 16:9 | 4:5
+  hook_seconds: 4             # hook caption duration at clip start
+
+full:
+  remove_dead_air: true
+  dead_air_thresh: 0.35
+  max_filler_ratio: 0.12
+
+render:
+  fps: 30
+  crf: 20                     # 18 = high quality, 23 = smaller files
+  preset: medium
+  loudnorm: true
+
+reframe:
+  enabled: true
+  mode: auto                  # auto | center (center = no face tracking)
+  sample_fps: 4
+  hysteresis: 40              # min px of face movement before the crop switches
+
+captions:
+  font: Arial
+  font_size: 44
+  hook_size: 58
+  primary_color: "&H00FFFFFF"
+  hook_color: "&H0000D0FF"
+  outline: 3
+  shadow: 1
+
+outputs:
+  shorts_dir: shorts
+  full_dir: full
