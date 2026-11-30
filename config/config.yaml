@@ -13,8 +13,8 @@ ollama:
 
 whisper:
   model: medium              # medium = good balance for CPU; small = faster/lighter
-  device: auto                # auto | cpu | cuda
-  compute_type: int8          # int8 (fast/lean) or float16 (best, GPU)
+  device: cpu                # cpu = reliable on limited GPUs; cuda if you have a strong GPU
+  compute_type: int8         # int8 (fast/lean) or float16 (best, GPU)
   beam_size: 5
 
 scene:
