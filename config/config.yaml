@@ -4,6 +4,9 @@
 
 workspace: workspace
 
+ffmpeg:
+  bin: ""                    # optional extra dir to search for ffmpeg/ffprobe
+
 ollama:
   base_url: http://localhost:11434
   vision_model: qwen3-vl      # vision-language model (Qwen3-VL / Qwen2.5-VL)

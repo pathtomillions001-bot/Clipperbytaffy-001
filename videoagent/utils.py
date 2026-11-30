@@ -14,14 +14,35 @@ def log(msg: str) -> None:
     print(f"[videoagent] {msg}", flush=True)
 
 
+_EXTRA_BIN_DIRS: list[str] = []
+
+
+def add_bin_dir(d: str) -> None:
+    """Register an extra directory to search for executables (e.g. ffmpeg)."""
+    if d and d not in _EXTRA_BIN_DIRS:
+        _EXTRA_BIN_DIRS.append(d)
+
+
 def which(name: str) -> str | None:
-    return shutil.which(name)
+    p = shutil.which(name)
+    if p:
+        return p
+    for d in _EXTRA_BIN_DIRS:
+        candidate = Path(d) / name
+        if candidate.exists():
+            return str(candidate)
+    return None
 
 
 def run_cmd(cmd: list[str], timeout: int = 3600, cwd: str | None = None) -> subprocess.CompletedProcess:
-    """Run a command, streaming nothing, return completed process."""
-    log(f"$ {' '.join(cmd)}")
-    return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, cwd=cwd)
+    """Run a command, streaming nothing, return completed process.
+
+    The first element is resolved via which() so executables registered in
+    extra bin dirs (e.g. ffmpeg) work even when not on PATH.
+    """
+    resolved = [which(cmd[0]) or cmd[0]] + cmd[1:]
+    log(f"$ {' '.join(resolved)}")
+    return subprocess.run(resolved, capture_output=True, text=True, timeout=timeout, cwd=cwd)
 
 
 def ensure_dir(path: str) -> str:

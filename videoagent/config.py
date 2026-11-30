@@ -20,6 +20,9 @@ from pathlib import Path
 
 DEFAULTS: dict = {
     "workspace": "workspace",
+    "ffmpeg": {
+        "bin": "",                # optional extra dir to search for ffmpeg/ffprobe
+    },
     "ollama": {
         "base_url": "http://localhost:11434",
         "vision_model": "qwen3-vl",
@@ -159,6 +162,12 @@ def load_config(config_path: str | None = None) -> dict:
         cfg["ollama"]["vision_model"] = os.environ["VIDEOAGENT_VISION_MODEL"]
     if os.environ.get("VIDEOAGENT_LLM_MODEL"):
         cfg["ollama"]["llm_model"] = os.environ["VIDEOAGENT_LLM_MODEL"]
+
+    # Register ffmpeg bin dir (if configured) so which()/run_cmd find it
+    ff_bin = cfg.get("ffmpeg", {}).get("bin") or os.environ.get("VIDEOAGENT_FFMPEG_BIN", "")
+    if ff_bin:
+        from .utils import add_bin_dir
+        add_bin_dir(ff_bin)
 
     return cfg
 
