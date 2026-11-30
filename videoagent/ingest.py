@@ -7,6 +7,7 @@ yt-dlp is the preferred path — it handles YouTube, Dropbox, Google Drive
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 
@@ -46,6 +47,20 @@ def ingest_source(source: str, workspace: dict) -> str:
         )
         if proc.returncode != 0:
             die(f"yt-dlp failed:\n{proc.stderr[-2000:]}")
+        if not os.path.exists(target):
+            # yt-dlp may have written a differently-named file (e.g. different
+            # extension or suffix). Find the newest file in the inbox and use it.
+            from pathlib import Path as _P
+            inbox_p = _P(inbox)
+            candidates = sorted(
+                (f for f in inbox_p.iterdir() if f.is_file() and f.suffix.lower() in VIDEO_EXTS),
+                key=lambda f: f.stat().st_mtime,
+            )
+            if candidates:
+                log(f"yt-dlp created '{candidates[-1].name}' instead of '{Path(target).name}' "
+                    "— using it.")
+                return str(candidates[-1])
+            die(f"yt-dlp reported success but no file exists at {target}")
         return target
 
     # --- Fallback: direct HTTP download for plain file links ---
